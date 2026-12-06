@@ -1,0 +1,15 @@
+# Python & Sanal Ortam
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Yerel Veritabanı ve Ortam Değişkenleri
+yerel_sistem.db
+*.db
+*.sqlite3
+.env
+
+# Editör ve Sistem Dosyaları
+.vscode/
+.DS_Store
