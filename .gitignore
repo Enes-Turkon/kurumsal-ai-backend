@@ -1,15 +1,24 @@
-# Python & Sanal Ortam
+# Ortam ve gizli ayarlar
+.env
+.env.*
+!.env.example
+
+# Sanal ortam ve Python önbellekleri
 .venv/
+venv/
 __pycache__/
 *.py[cod]
-*.egg-info/
+.pytest_cache/
 
-# Yerel Veritabanı ve Ortam Değişkenleri
-yerel_sistem.db
+# Yerel veritabanı ve yedek dosyalar
 *.db
+*.sqlite
 *.sqlite3
-.env
+yerel_sistem.db
+*.bak
+docker-compose.yml.bak
 
-# Editör ve Sistem Dosyaları
+# Editör ve işletim sistemi
 .vscode/
 .DS_Store
+Thumbs.db

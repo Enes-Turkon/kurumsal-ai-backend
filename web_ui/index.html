@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kurumsal Bilgi Asistanı — RAG Arayüzü</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: grid;
+      gap: 12px;
+    }
+    label { font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
+    input, textarea, select, button {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      padding: 10px 12px;
+      font: inherit;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    button {
+      background: var(--accent);
+      color: #062033;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .badge {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .answer {
+      white-space: pre-wrap;
+      line-height: 1.55;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      min-height: 90px;
+    }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <h1>Kurumsal Bilgi Asistanı</h1>
+      <div class="sub">Backend: <code>http://127.0.0.1:8000</code> — Semantik Arama (<code>pgvector</code>) + Yerel Ollama</div>
+    </div>
+
+    <div class="grid">
+      <form id="note-form" class="card">
+        <strong>1. Bilgi Notu Ekle (<code>POST /knowledge</code>)</strong>
+        <label>
+          Başlık
+          <input id="note-title" type="text" placeholder="Örn: Docker Ağ Notu" required />
+        </label>
+        <label>
+          İçerik
+          <textarea id="note-content" placeholder="Not metnini buraya yaz..." required></textarea>
+        </label>
+        <button id="note-btn" type="submit">Notu Kaydet</button>
+        <div id="note-status" class="status"></div>
+      </form>
+
+      <form id="ask-form" class="card">
+        <strong>2. Bilgi Tabanına Sor (<code>POST /ai/ask</code>)</strong>
+        <label>
+          Soru
+          <textarea id="ask-question" placeholder="Eklediğin notlarla ilgili bir soru sor..." required></textarea>
+        </label>
+        <div class="grid" style="grid-template-columns: 2fr 1fr; gap: 10px;">
+          <label>
+            Model
+            <input id="ask-model" type="text" value="qwen2.5-coder:1.5b" />
+          </label>
+          <label>
+            Limit
+            <input id="ask-limit" type="number" min="1" max="10" value="3" />
+          </label>
+        </div>
+        <button id="ask-btn" type="submit">Yanıt Üret</button>
+        <div id="ask-status" class="status"></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <strong>Yanıt ve Kaynak İzleme</strong>
+      <div class="meta">
+        <span class="badge">Model: <span id="out-model">-</span></span>
+        <span class="badge">Kullanılan Kayıt ID'leri: <span id="out-ids">-</span></span>
+        <span class="badge">Eşleşen Parça: <span id="out-chunks">-</span></span>
+      </div>
+      <div id="out-answer" class="answer">Henüz soru sorulmadı.</div>
+    </div>
+  </div>
+
+  <script>
+    const tunnelApiBase = "YENI_8000_TUNEL_URL";
+    const defaultApiBase = (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost" || window.location.hostname === "192.168.1.134")
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : tunnelApiBase;
+    let API_BASE = defaultApiBase;
+
+    document.getElementById("note-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("note-btn");
+      const status = document.getElementById("note-status");
+      btn.disabled = true;
+      status.className = "status";
+      status.textContent = "Kaydediliyor...";
+
+      try {
+        const res = await fetch(`${API_BASE}/knowledge`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: document.getElementById("note-title").value.trim(),
+            content: document.getElementById("note-content").value.trim(),
+          }),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        status.className = "status ok";
+        status.textContent = `Kaydedildi (ID: ${data.id ?? "tamam"}). Yeni not varsa embedding backfill çalıştırmayı unutma.`;
+        document.getElementById("note-form").reset();
+      } catch (err) {
+        status.className = "status err";
+        status.textContent = `Hata: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("ask-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("ask-btn");
+      const status = document.getElementById("ask-status");
+      const answerEl = document.getElementById("out-answer");
+      btn.disabled = true;
+      status.className = "status";
+      status.textContent = "Yanıt hazırlanıyor...";
+      answerEl.textContent = "Düşünülüyor...";
+
+      try {
+        const res = await fetch(`${API_BASE}/ai/ask`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: document.getElementById("ask-question").value.trim(),
+            model: document.getElementById("ask-model").value.trim() || "qwen2.5-coder:1.5b",
+            limit: Number(document.getElementById("ask-limit").value) || 3,
+          }),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        answerEl.textContent = data.answer || "";
+        document.getElementById("out-model").textContent = data.model || "-";
+        document.getElementById("out-ids").textContent = (data.used_record_ids || []).join(", ") || "-";
+        document.getElementById("out-chunks").textContent = data.matched_chunks_count ?? "-";
+        status.className = "status ok";
+        status.textContent = "Tamamlandı.";
+      } catch (err) {
+        status.className = "status err";
+        status.textContent = `Hata: ${err.message}`;
+        answerEl.textContent = "İstek sırasında hata oluştu.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

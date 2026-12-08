@@ -1,3 +1,5 @@
+from fastapi.middleware.cors import CORSMiddleware
+from app.api.knowledge import router as knowledge_router
 from fastapi import FastAPI, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -17,6 +19,15 @@ app = FastAPI(
     description="JWT yetkilendirmeli çekirdek backend servisi",
     version="0.2.0"
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 @app.get("/health", tags=["Sistem"])
 def health_check():
@@ -111,3 +122,7 @@ def delete_document(
     db.delete(dokuman)
     db.commit()
     return None
+
+from app.api.ai import router as ai_router
+app.include_router(ai_router)
+app.include_router(knowledge_router)
